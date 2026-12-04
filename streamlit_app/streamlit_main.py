@@ -42,13 +42,31 @@ st.set_page_config(page_title="Python Developer — SMS screening",
 ACTION_BADGE = {"continue": "🟦 continue", "schedule": "🟩 schedule", "end": "🟥 end"}
 
 ADVISOR_NAME = {"info": "Info Advisor", "scheduling": "Scheduling Advisor",
-                "exit": "Exit Advisor", "stub": "advisor"}
-DECISION_NAME = {"info_needed": "information needed → vector retrieval",
-                 "info_not_needed": "information not needed → back to the Main Agent",
-                 "schedule": "schedule → SQL lookup",
-                 "dont_schedule": "do not schedule → back to the Main Agent",
-                 "end_conversation": "end the conversation → fine-tuned model",
-                 "dont_end": "do not end → back to the Main Agent"}
+                "exit": "Exit Advisor", "guardrail": "Guardrail",
+                "stub": "advisor"}
+
+# The Guardrail is not an advisor, but it reports in the same shape and belongs
+# in the same trail: when it blocks a turn, that is what decided the message the
+# candidate sees, and hiding it would make the panel a half-truth.
+DECISION_NAME = {
+    "info_needed": "information needed → vector retrieval",
+    "info_not_needed": "information not needed → back to the Main Agent",
+    "schedule": "schedule → the agent calls the calendar tool",
+    "dont_schedule": "do not schedule → back to the Main Agent",
+    "end_conversation": "end the conversation → fine-tuned model",
+    "dont_end": "do not end → back to the Main Agent",
+    # on the way in - the message never reaches an advisor's prompt
+    "prompt_injection": "blocked on the way in → the message addressed the system",
+    "moderation_flagged": "blocked on the way in → flagged by moderation",
+    "empty_message": "blocked on the way in → nothing was said",
+    "too_long": "blocked on the way in → far longer than an SMS",
+    # on the way out - checked against what the advisor actually returned
+    "invented_slot": "blocked on the way out → a time the calendar never returned",
+    "prompt_leak": "blocked on the way out → the reply quoted its instructions",
+    "empty_reply": "blocked on the way out → nothing was written",
+    "too_long_for_sms": "trimmed on the way out → longer than an SMS",
+    "passed": "passed",
+}
 
 
 def show_consultations(consultations):
