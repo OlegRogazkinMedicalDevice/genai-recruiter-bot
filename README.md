@@ -192,10 +192,17 @@ N advisor(s)*.
 ![A consultation opened](docs/screenshots/consultation.png)
 
 Opening one shows which advisor was consulted, what it decided, and the
-evidence it came back with. Here the Scheduling Advisor decided *schedule →
-SQL lookup* and returned the three slots the calendar actually had free:
-Thursday 2024-04-04 at 09:00, 10:00 and 15:00 — the same three the message
-above offers. Nothing in that reply was invented.
+evidence it came back with. The Scheduling Advisor's line reads *schedule →
+the agent calls the calendar tool*, and the evidence under it is the tool's
+own output — the rows SQLite returned, which are the same times the message
+above offers. Nothing in that reply was invented, and the guardrail checks
+exactly this before the message is sent: a time in the reply that is not in
+the evidence stops the message.
+
+The Guardrail appears in the same trail when it acts. A blocked message is
+marked *blocked on the way in* and no advisor was consulted at all, which is
+the point — a message that tries to re-instruct the system never becomes part
+of any prompt downstream.
 
 Both images are captured from the deployed app by a script that drives it
 end to end, so they cannot drift from what the app does.
