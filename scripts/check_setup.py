@@ -61,8 +61,27 @@ train = config.DATA_DIR / "exit_advisor_train.jsonl"
 report(OK if train.exists() else MISSING, "exit_advisor_train.jsonl",
        "" if train.exists() else "run: python scripts/build_finetune_data.py")
 
-report(OK if config.FINETUNED_EXIT_MODEL else WARN, "FINETUNED_EXIT_MODEL",
-       config.FINETUNED_EXIT_MODEL or "not set — Exit Advisor falls back to the base model")
+# Which Exit Advisor route is live. LOCAL_EXIT_MODEL is the one that decides;
+# FINETUNED_EXIT_MODEL is the OpenAI route, closed to new accounts and kept only
+# for completeness. An earlier version of this script reported the OpenAI
+# variable alone, so a full eval run went through notebook section 9 measuring
+# the base model while the adapter sat unused on disk, and the run after that
+# died on a relative path. Both are checked here now.
+if not config.LOCAL_EXIT_MODEL:
+    report(WARN, "LOCAL_EXIT_MODEL",
+           "not set — the Exit Advisor and notebook section 9 use the base model")
+else:
+    from app.modules import exit_advisor
+    resolved = Path(exit_advisor.local_model_path())
+    if (resolved / "adapter_model.safetensors").exists():
+        report(OK, "LOCAL_EXIT_MODEL", f"{config.LOCAL_EXIT_MODEL} -> {resolved}")
+    else:
+        report(MISSING, "LOCAL_EXIT_MODEL",
+               f"{config.LOCAL_EXIT_MODEL} — no adapter_model.safetensors at "
+               f"{resolved}; run: python scripts/finetune_exit_advisor.py")
+
+if config.FINETUNED_EXIT_MODEL:
+    report(OK, "FINETUNED_EXIT_MODEL", config.FINETUNED_EXIT_MODEL)
 
 # --- secrets hygiene -----------------------------------------------------
 gitignore = (Path(config.ROOT) / ".gitignore")

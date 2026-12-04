@@ -14,6 +14,7 @@ is loaded lazily so that neither torch nor transformers is needed to run the
 deployed app.
 """
 
+from pathlib import Path
 from typing import List, Optional
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
@@ -42,6 +43,33 @@ def to_chat_messages(turns: List[dict]) -> List[dict]:
 
 # --- local (Hugging Face) -------------------------------------------------
 
+def local_model_path() -> str:
+    """LOCAL_EXIT_MODEL as something transformers can actually open.
+
+    The README tells you to write `LOCAL_EXIT_MODEL=models/exit-advisor-lora`,
+    a path relative to the repository. transformers resolves a relative path
+    against the current working directory, so that value works from the repo
+    root and fails everywhere else: run the eval notebook, whose working
+    directory is tests/, and transformers looks for tests/models/..., does not
+    find it, decides the string must be a Hub model id, and raises
+
+        OSError: models/exit-advisor-lora is not a local folder and is not a
+        valid model identifier listed on 'https://huggingface.co/models'
+
+    Resolving against config.ROOT here makes the documented value true from any
+    working directory. An absolute path is passed through untouched, and so is
+    a genuine Hub id like Qwen/Qwen2.5-0.5B-Instruct, which must not be turned
+    into a path - the test is whether the folder exists.
+    """
+    value = config.LOCAL_EXIT_MODEL
+    if not value:
+        return value
+    candidate = Path(value)
+    if not candidate.is_absolute():
+        candidate = Path(config.ROOT) / candidate
+    return str(candidate) if candidate.is_dir() else value
+
+
 def _load_local():
     """Load the fine-tuned adapter once per process."""
     global _local
@@ -49,7 +77,7 @@ def _load_local():
         import torch
         from transformers import AutoModelForCausalLM, AutoTokenizer
 
-        path = config.LOCAL_EXIT_MODEL
+        path = local_model_path()
         tokenizer = AutoTokenizer.from_pretrained(path)
 
         try:                                    # a LoRA adapter folder
