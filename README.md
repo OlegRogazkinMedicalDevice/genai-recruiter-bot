@@ -228,19 +228,20 @@ does.
 
 `tests/test_evals.ipynb` measures the Main Agent against the 59 human-labelled
 recruiter turns in `sms_conversations.json`. The figures below are from the run
-of 27 November 2026 that also exercised the fine-tuned Exit Advisor, so every
-number in this README, in `tests/eval_summary.md` and in the committed notebook
-comes from one execution on one machine. `gpt-4.1-mini` at temperature 0.
+of 4 December 2026 — the first one in which section 9 ran the fine-tuned Exit
+Advisor rather than falling back to the base model — so every number in this
+README, in `tests/eval_summary.md` and in the committed notebook comes from one
+execution on one machine. `gpt-4.1-mini` at temperature 0.
 
 | Approach | Accuracy |
 |---|---|
 | Random — 1 of 3 | 33.33% |
 | Baseline — always `continue` | 42.37% |
-| Main Agent, prompt **v1** — the obvious reading of the labels | 49.15% |
+| Main Agent, prompt **v1** — the obvious reading of the labels | 52.54% |
 | Best possible from the turn number alone | 71.19% |
-| Main Agent, prompt **v3** — v2 plus paraphrased few-shot | 72.88% |
-| Main Agent, prompt **v4** — v2 plus a hard output-format block | 77.97% |
-| Main Agent, prompt **v2** — plus the decision rules in the data | **79.66%** |
+| Main Agent, prompt **v3** — v2 plus paraphrased few-shot | 81.36% |
+| Main Agent, prompt **v4** — v2 plus a hard output-format block | 81.36% |
+| Main Agent, prompt **v2** — plus the decision rules in the data | **83.05%** |
 | Rules, no model — `app/modules/rule_reference.py` | 88.14% |
 | Ceiling — contradictory labels | 96.61% |
 
@@ -258,53 +259,60 @@ one as well would put the real ceiling at 91.53%.
 ### What the measurement actually showed
 
 **The prompt was worth 30 points.** v1 states the three labels the obvious way
-and scores 49.15%. v2 adds seven decision rules derived from the labelled data —
+and scores 52.54%. v2 adds seven decision rules derived from the labelled data —
 *the candidate's first real answer about experience is already `schedule`*, *a
 time the candidate accepts is `end`, not `schedule`*, *declining a slot is
-`schedule`, not `end`* — and scores 79.66%. The rules came out of the errors
+`schedule`, not `end`* — and scores 83.05%. The rules came out of the errors
 made by the regex reference, not out of intuition.
 
-**Then two further elaborations of v2 both made it worse.** This is the part
-worth keeping.
+**Then two further elaborations of v2 failed to beat it — and the size of that
+failure is not stable.** This is the part worth keeping, and it has been
+rewritten since the November run, because a re-measurement contradicted it.
 
-*v3 adds six hand-written few-shot examples* and scores 72.88% — 6.78% below
-v2, four items out of 59, past this notebook's own two-item noise threshold.
-Each example is a single candidate message, while the labels in this data depend
-on the whole conversation, so isolated one-liners taught the model to decide
-from the last message alone.
+*v3 adds six hand-written few-shot examples* and scores 81.36% — one item below
+v2, which is inside this notebook's own noise band. In the 27 November run the
+same prompt landed 6.78% below v2, four items, which looked like a clear verdict
+and was written up as one. It is not one. The mechanism still looks right — each
+example is a single candidate message while the labels depend on the whole
+conversation, so isolated one-liners push the model to decide from the last
+message alone — but this measurement cannot carry that weight on its own.
 
 *v4 adds a hard output-format block* — "exactly one word, you are not the
-recruiter, there is no fourth option" — aimed squarely at the three items where
-the model answers in character instead of emitting a label. It scores 77.97%:
-one item below v2, inside the noise band, so it bought nothing and it did not
-remove the `invalid` answers either.
+recruiter, there is no fourth option" — aimed squarely at the items where the
+model answers in character instead of emitting a label. It also scores 81.36%:
+one item below v2, inside the noise band, and the three `invalid` answers are
+still there, so the block did not do the one thing it was written for.
 
-Two independent attempts to improve a working prompt both failed to beat it.
-Elaboration is not improvement, and without the eval both v3 and v4 would have
-looked like progress — they are longer, more explicit, and more professional to
-read. **v2 is what the app runs**, and it is also the cheapest of the four.
+What survives five runs is narrower than "elaboration makes it worse": **neither
+elaboration has ever beaten v2**, in any run, while both are longer and cost
+more tokens on every call. That is enough to keep running v2 and not enough to
+claim the few-shot examples actively hurt. **v2 is what the app runs**, and it
+is also the cheapest of the four.
 
 **The measurement is less reproducible than `temperature=0` suggests.** The
-same four prompts were run three times against the same 59 items with no code
-change in between — twice on one machine, once on another. v2 came out at
-83.05%, 81.36% and 79.66%; v1 at 52.54%, 49.15% and 49.15%. That is a spread of
-two items on v1 and three on v2, and the ordering of the four prompts never
-changed. `temperature=0` makes a single run repeatable within itself; it does
-not make two environments agree, because the provider is free to serve a
-different snapshot behind the same model name. The practical consequence is
-that the two-item noise rule above is a floor, not a ceiling: a difference
-worth acting on has to survive a re-run, and a prompt change should be measured
-in the same session as the baseline it is compared against.
+same four prompts have now been run five times against the same 59 items with
+no prompt change in between. v2 came out at 83.05%, 83.05%, 83.05%, 81.36% and
+79.66%; v1 at 52.54%, 52.54%, 50.85%, 49.15% and 49.15%. v3 moved furthest —
+72.88%, 77.97%, 81.36% — which is five items on one prompt and is why the
+few-shot verdict above had to be rewritten rather than restated. v2 was first
+or joint-first every time. `temperature=0` makes a single run repeatable within
+itself; it does not make two sessions agree, because the provider is free to
+serve a different snapshot behind the same model name. The practical
+consequence is that the two-item noise rule above is a floor, not a ceiling: a
+difference worth acting on has to survive a re-run, and a prompt change should
+be measured in the same session as the baseline it is compared against. This
+paragraph is the reason the November conclusion about v3 did not survive
+contact with December.
 
 **Seven rules, written as four regular expressions, still beat the language
-model by eight points.** On
-this task the model is not earning its cost in accuracy; what it buys is
-handling phrasings nobody wrote a rule for. That is worth saying plainly rather
-than hiding behind the headline number.
+model — by five points here, by eight in November.** On this task the model is
+not earning its cost in accuracy; what it buys is handling phrasings nobody
+wrote a rule for. That is worth saying plainly rather than hiding behind the
+headline number.
 
 **Most of the signal is positional.** Knowing only how deep into the
 conversation a turn is — and nothing of what was said — gets 71.19%. The model's
-79.66% is eight points above that, and that gap, not the 37-point gap over
+83.05% is twelve points above that, and that gap, not the 41-point gap over
 "always continue", is what the model actually earned.
 
 ### The four prompting strategies, and what each one was worth
@@ -320,12 +328,13 @@ explicit stop at the first match. That ordering is doing real work: rule 3
 ("a question outranks an accepted time") exists because without it the model
 closed conversations that still had an open question in them.
 
-**Few-shot learning.** v3 adds six hand-written examples and scores 72.88%,
-**6.78% below** the instruction-only v2 — four items, past the noise threshold.
-The examples are single candidate messages while the labels depend on the whole
-conversation, so they taught the model to decide from the last message alone.
-Few-shot was applied, measured, and rejected on the evidence rather than on
-taste.
+**Few-shot learning.** v3 adds six hand-written examples and scores 81.36%,
+**one item below** the instruction-only v2 — inside the noise band in this run,
+though the same prompt was four items below in November. The examples are
+single candidate messages while the labels depend on the whole conversation,
+which is the likeliest reason they never help. Few-shot was applied and
+measured rather than judged on taste; what the measurement supports is that it
+did not pay for itself, not that it did damage.
 
 **API parameters.** `temperature=0` throughout, because the eval has to be
 repeatable; `max_tokens=5` on every classification call, which both caps the
@@ -335,18 +344,18 @@ at the edge of what `temperature=0` can promise. The homework app
 `Prompt Parameter Tuner` is where temperature, top-p and max tokens were
 explored interactively before these values were fixed here.
 
-### Where the 12 remaining failures come from
+### Where the 10 remaining failures come from
 
 | Count | Cause |
 |---|---|
 | 5 | The labels contradict themselves: the first experience answer is `schedule` in ten conversations and `continue` in five (2, 3, 4, 10, 11). A rule can only take the majority, so these five are lost either way. They sit outside the 96.61% ceiling, which counts only verbatim-identical messages. |
-| 3 | The model answered as the recruiter instead of emitting a label (conversations 10 and 11), and `normalize()` scored it `invalid`. Earlier it returned the raw text, which entered the confusion matrix as a phantom label — an eval bug that flattered the model. Counting these as mistakes is the honest reading, so the 79.66% already carries them. Prompt v4 was written to remove them and did not. |
-| 3 | The candidate names a time and the data calls it `end`, but the model keeps the conversation open: *"Monday at 3 PM is good"* (conversations 3 and 10) and *"Tuesday at 10 AM works"* (conversation 14). Prompt rule 2 covers exactly this and the model still misses it — these three are the whole of the drop in `end` recall, from 0.933 in the earlier run to 0.800 here. |
+| 3 | The model answered as the recruiter instead of emitting a label (conversations 10 and 11), and `normalize()` scored it `invalid`. Earlier it returned the raw text, which entered the confusion matrix as a phantom label — an eval bug that flattered the model. Counting these as mistakes is the honest reading, so the 83.05% already carries them. Prompt v4 was written to remove them and did not. |
+| 1 | The candidate names a time and the data calls it `end`, but the model keeps the conversation open: *"Monday at 3 PM is good"* (conversation 3). Prompt rule 2 covers exactly this. In November this cause accounted for three failures and took `end` recall down to 0.800; here only one of the three recurs, which is most of the difference between 12 failures then and 10 now. |
 | 1 | Genuinely ambiguous: conversation 8, turn 7 reads as a soft refusal and is labelled `schedule`. |
 
-Per-label recall on the winning prompt: `schedule` 0.842, `end` 0.800,
-`continue` 0.760. Precision runs the other way — `end` 0.923, `continue` 0.905,
-`schedule` 0.727 — which says the model reaches for `schedule` when unsure.
+Per-label recall on the winning prompt: `end` 0.933, `schedule` 0.842,
+`continue` 0.760. Precision runs the other way — `continue` 0.950, `end` 0.933,
+`schedule` 0.762 — which says the model reaches for `schedule` when unsure.
 
 ---
 <br></br>
@@ -405,7 +414,7 @@ genai-recruiter-bot/
 ├── models/
 │   └── exit-advisor-lora/          # the fine-tuned LoRA adapter, 34 MB
 ├── tests/
-│   ├── test_main.py                # 19 tests: orchestration, agent, guardrails
+│   ├── test_main.py                # 20 tests: orchestration, agent, guardrails
 │   └── test_evals.ipynb
 ├── data/
 │   ├── schedule.db                 # 9,396 slots, 2024
@@ -492,6 +501,16 @@ Fixing one behaviour and breaking the other is not an improvement, which is why
 this is written down rather than summarised as a success. The honest reading is
 that 15 examples are enough to move a 0.5B model's register and not enough to
 teach it a task.
+
+Every sentence in that paragraph was re-measured on 4 December, after the
+`assistant_only_loss` fix below, and none of it changed. The fix removed the
+one failure it was aimed at — the adapter no longer answers a withdrawal with
+"I'll schedule this interview instead" — and left the mode collapse and the
+dropped time exactly where they were. Read section 9's four replies directly
+when judging a new adapter. A keyword check over them is not enough to see
+these two failures: a reply that drops the agreed time names no day at all, and
+a reply that commiserates identically twice contains no forbidden word, so both
+pass any rule written in terms of what must *not* appear.
 
 **A routing label is not an outcome.** The Main Agent decides `continue`,
 `schedule` or `end`, and that decision is what the evals score — but the
@@ -592,13 +611,13 @@ fine-tuned model is used from the notebook, and its dependencies live in
 - [x] Exit Advisor fine-tuning data
 - [x] LoRA adapter trained and committed to `models/exit-advisor-lora/`
 - [x] Exit Advisor measured before and after fine-tuning
-- [x] Final eval numbers in this README — measured 27 November 2026
+- [x] Final eval numbers in this README — measured 4 December 2026
 - [x] Advisors consult the Main Agent instead of answering the candidate —
       the architecture the project brief specifies, with the *consult advisor
       again* branch and offline tests in `tests/test_main.py`
 - [x] Streamlit Community Cloud deployment — live at
       <https://genai-recruiter-bot-rogazkin.streamlit.app>, all three routes
-      exercised against it on 27 November 2026
+      exercised against it on 4 December 2026, injection included
 
 ---
 <br></br>
