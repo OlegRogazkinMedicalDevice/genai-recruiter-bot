@@ -10,6 +10,12 @@
   Technion · Generative AI &amp; LLM Hands-On (HTCGAI4) · Final Project
 </p>
 
+<p align="center">
+  <a href="https://genai-recruiter-bot-rogazkin.streamlit.app">View Demo</a> ·
+  <a href="https://github.com/OlegRogazkinMedicalDevice/genai-recruiter-bot/issues">Report Bug</a> ·
+  <a href="https://github.com/OlegRogazkinMedicalDevice/genai-recruiter-bot/issues">Request Feature</a>
+</p>
+
 ---
 <br></br>
 
@@ -89,6 +95,7 @@ itself.
 - [x] Four prompt versions, scored against each other in one eval run
 - [x] Retrieval-augmented answers over the job description (Chroma)
 - [x] Function calling against a real interview calendar (SQLite)
+- [x] Guardrails on both ends — moderation and injection screening in, invented-slot refusal out
 - [x] Relative dates (“next Friday”) resolved from the conversation's own clock
 - [x] Closed days handled explicitly instead of returning nothing
 - [x] Fine-tuned Exit Advisor for candidate withdrawals (LoRA, local), measured against the base model
@@ -361,8 +368,10 @@ genai-recruiter-bot/
 │       ├── db.py                   # interview calendar (SQLite)
 │       ├── main_agent.py           # continue / schedule / end
 │       ├── info_advisor.py         # Chroma retrieval over the job description
-│       ├── scheduling_advisor.py   # function calling against the calendar
-│       └── exit_advisor.py         # closing message, fine-tuned
+│       ├── scheduling_advisor.py   # LangChain agent + tool over the calendar
+│       ├── exit_advisor.py         # closing message, fine-tuned
+│       ├── memory.py               # the conversation, as a LangChain history
+│       └── guardrails.py           # what the bot must not do, enforced
 ├── streamlit_app/
 │   ├── __init__.py
 │   └── streamlit_main.py
@@ -375,7 +384,7 @@ genai-recruiter-bot/
 ├── models/
 │   └── exit-advisor-lora/          # the fine-tuned LoRA adapter, 34 MB
 ├── tests/
-│   ├── test_main.py                # orchestration tests, no API key needed
+│   ├── test_main.py                # 19 tests: orchestration, agent, guardrails
 │   └── test_evals.ipynb
 ├── data/
 │   ├── schedule.db                 # 9,396 slots, 2024
@@ -490,6 +499,37 @@ who had only just said hello.
 on reproducing the conversation it was handed. With 15 examples that is the
 difference between learning the behaviour and memorising the inputs.
 
+**The Scheduling Advisor is a LangChain agent, and the langchain family is
+pinned below 1.0.** The brief asks for Agents, Memories and Tools, and all
+three meet in this one module: `create_tool_calling_agent` builds the agent,
+`lookup_interview_slots` is the tool, and the conversation arrives as
+`chat_history` from `app/modules/memory.py`. The pin is not caution for its own
+sake — `langchain>=0.3.0` with no upper bound resolves to 1.x today, where
+`AgentExecutor` and `create_tool_calling_agent` have been removed in favour of
+`create_agent`. The app would stop importing on the next Streamlit Community
+Cloud rebuild, with nothing in the repository having changed. The whole family
+is pinned together, because mixing `langchain` 0.3 with `langchain-core` 1.x
+fails in less obvious ways.
+
+**`return_intermediate_steps=True` is load-bearing.** The evidence shown in the
+consultation panel, and checked by the guardrail before the SMS is sent, is the
+tool's own output. An earlier version looked the slots up a second time to
+build the evidence, and the panel showed Thursday while the message offered
+Friday. Evidence that is reconstructed is evidence that can disagree.
+
+**Guardrails are enforced in code, not asked for in a prompt.** Three system
+prompts already say "never invent a slot that is not in the list". A prompt is
+a request. `app/modules/guardrails.py` is the part that holds: on the way in it
+screens for prompt injection and runs the free `/moderations` endpoint, and a
+blocked message never becomes part of any downstream prompt; on the way out it
+compares every `HH:MM` in the reply against the slots the advisor actually
+returned, plus the times already agreed in the conversation, and refuses the
+message if a time appears that neither contains. A candidate arriving at an
+invented time is the worst failure this bot has, and it is now the one failure
+that cannot happen. Moderation fails open — a recruiting SMS is not worth
+dropping over a network blip — and the local checks need no key, which is how
+`tests/test_main.py` covers them.
+
 **torch and transformers are not in `requirements.txt`.** Streamlit Community
 Cloud cannot carry them. The deployed app always uses the OpenAI path; the
 fine-tuned model is used from the notebook, and its dependencies live in
@@ -556,8 +596,10 @@ Continuing Education.
 ## Contact
 
 **Oleg Rogazkin** — HTCGAI4, cohort June 2026
-
 **Mamon Dehabra** — HTCGAI4, cohort June 2026
+
+**Project Link:** <https://github.com/OlegRogazkinMedicalDevice/genai-recruiter-bot>
+**Live Demo:** <https://genai-recruiter-bot-rogazkin.streamlit.app>
 
 ---
 <br></br>

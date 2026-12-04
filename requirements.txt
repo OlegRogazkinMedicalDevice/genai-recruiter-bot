@@ -1,8 +1,12 @@
 openai>=1.60
-langchain>=0.3.0
-langchain-openai>=0.2.0
-langchain-chroma>=0.1.4
-langchain-text-splitters>=0.3.0
+# The langchain family is pinned to the 0.3 line on purpose: 1.x removed
+# AgentExecutor and create_tool_calling_agent, which the Scheduling Advisor
+# is built on. An unpinned >=0.3.0 resolves to 1.x and the app will not import.
+langchain>=0.3.0,<1
+langchain-core>=0.3.0,<1
+langchain-openai>=0.2.0,<1
+langchain-chroma>=0.1.4,<1
+langchain-text-splitters>=0.3.0,<1
 chromadb>=0.5.0
 pypdf>=5.0
 python-dotenv>=1.0

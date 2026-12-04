@@ -8,7 +8,7 @@
           v
       Info Advisor        info needed      -> Chroma + job description -> draft
                           info not needed  -> back to the Main Agent
-      Scheduling Advisor  schedule         -> SQLite + function call   -> draft
+      Scheduling Advisor  schedule         -> tool call -> SQLite    -> draft
                           don't schedule   -> back to the Main Agent
       Exit Advisor        end conversation -> fine-tuned model         -> draft
                           don't end        -> back to the Main Agent
@@ -21,13 +21,21 @@
 No advisor talks to the candidate. They return drafts and evidence to the Main
 Agent, which owns the channel - the shape the project brief specifies.
 
-The conversation history is the memory: it is passed whole to every advisor,
-because the OpenAI API is stateless and the next decision depends on all of it.
+Guardrails sit on both ends of that channel: app.modules.guardrails screens the
+candidate's message before the Main Agent reads it as an instruction, and
+screens the reply before it is sent. The output gate is the one that matters -
+it refuses any message offering a time the advisor's own evidence does not
+contain, so "never invent a slot" is enforced rather than requested.
+
+The conversation history IS the memory - app.modules.memory holds it in a
+LangChain chat history and passes it whole to every advisor, because the API is
+stateless and the next decision depends on all of it.
 """
 
 from typing import List, Optional
 
-from .modules import config, exit_advisor, info_advisor, main_agent, scheduling_advisor
+from .modules import (config, exit_advisor, guardrails, info_advisor,
+                      main_agent, memory, scheduling_advisor)
 
 # Which advisor the Main Agent consults first, and whom it asks when that one
 # declines. The brief's diagram calls the second hop "Consult Advisor Again".
@@ -44,14 +52,21 @@ class RecruiterBot:
 
     def __init__(self, conversation_start: str, turns: Optional[List[dict]] = None):
         self.conversation_start = conversation_start
-        self.turns: List[dict] = list(turns or [])
+        self.memory = memory.ConversationMemory(turns)
 
     # -- history ----------------------------------------------------------
+    # The conversation lives in a LangChain chat history. `turns` stays as a
+    # read-only view of it so the advisors, the eval notebook and
+    # tests/test_main.py keep reading the shape they already expect.
+    @property
+    def turns(self) -> List[dict]:
+        return self.memory.turns
+
     def add_candidate(self, text: str) -> None:
-        self.turns.append({"speaker": "candidate", "text": text})
+        self.memory.add_candidate(text)
 
     def add_recruiter(self, text: str, action: Optional[str] = None) -> None:
-        self.turns.append({"speaker": "recruiter", "text": text, "action": action})
+        self.memory.add_recruiter(text, action)
 
     # -- behaviour --------------------------------------------------------
     def decide(self) -> str:
@@ -80,6 +95,14 @@ class RecruiterBot:
         """
         if candidate_text:
             self.add_candidate(candidate_text)
+            gate = guardrails.check_input(candidate_text)
+            if not gate.ok:
+                # Nothing is consulted and no advisor sees the text: a message
+                # that tries to re-instruct the system must not become part of
+                # any prompt downstream.
+                self.add_recruiter(gate.replacement, "continue")
+                return {"action": "continue", "text": gate.replacement,
+                        "consultations": [gate.as_consultation()], "ended": False}
 
         action = self.decide()
         first = FIRST_ADVISOR[action]
@@ -90,6 +113,19 @@ class RecruiterBot:
                 self._consult(SECOND_ADVISOR[first], candidate_text or ""))
 
         text = main_agent.compose(self.turns, consultations)
+
+        # The reply is checked against the evidence the advisors came back with,
+        # not against the model's confidence in it. The conversation itself
+        # counts as evidence too: the Exit Advisor's closing SMS repeats a time
+        # that was agreed several turns ago, and its own evidence is just the
+        # name of the backend that wrote it.
+        evidence = " ".join(str(c.get("evidence")) for c in consultations
+                            if c.get("evidence"))
+        agreed = " ".join(turn["text"] for turn in self.turns)
+        sent = guardrails.check_output(text, f"{evidence} {agreed}")
+        if not sent.ok:
+            consultations = consultations + [sent.as_consultation()]
+            text = sent.replacement
 
         # The Main Agent's label is a routing decision, not an outcome. The
         # conversation is over only if the Exit Advisor agreed that it is:
