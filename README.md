@@ -494,10 +494,35 @@ Scheduling Advisor judged it too early, the Info Advisor saw no question, and
 the Main Agent wrote a bridging message instead of offering times to someone
 who had only just said hello.
 
-**Loss is computed on the reply only.** The prompt tokens are masked with
-`-100`, so the model is scored on what the recruiter should write rather than
-on reproducing the conversation it was handed. With 15 examples that is the
-difference between learning the behaviour and memorising the inputs.
+**Training goes through TRL's `SFTTrainer`, not a hand-written loop.** An
+earlier version of `scripts/finetune_exit_advisor.py` built its own Dataset,
+tokenised each example, masked the prompt tokens with `-100` so the loss
+landed on the reply only, and wrote a collator — about sixty lines to do what
+the library does on its own. `SFTTrainer` applies the model's chat template,
+builds those same labels (the run prints `Building labels for train dataset`)
+and collates, which is the whole point of it. The hyperparameters did not
+change: r=16, `lora_alpha` 2×r, dropout 0.05, all-linear, learning rate 2e-4,
+an effective batch of 4. Supervised fine-tuning is the right method of the
+three TRL offers, because the task is generation in a particular register
+rather than preference ranking or a verifiable answer.
+
+**Loss is computed on the assistant's turns only, and that has to be asked
+for.** TRL's `assistant_only_loss` defaults to `False`, which scores the model
+on reproducing the candidate's messages and its own earlier turns as well as
+on the closing reply. With 15 examples that is the difference between learning
+the behaviour and memorising the conversations, and it is not theoretical: the
+first run after the switch to `SFTTrainer` left it at the default, and the
+adapter answered a candidate who had asked to be taken off the list with "I'll
+schedule this interview instead" — the precise failure the fine-tuning exists
+to prevent. The hand-written loop it replaced had masked the prompt with
+`-100` for exactly this reason.
+
+**The adapter is saved, not merged.** `merge_and_unload()` writes a full model
+folder, which for this base model is about 1 GB and could not be committed.
+Keeping the adapter separate and loading it onto the base model at runtime —
+what `app/modules/exit_advisor.py` does with `AutoPeftModelForCausalLM` — is
+the alternative the method explicitly allows, and it is what makes the 34 MB
+folder in `models/` possible.
 
 **The Scheduling Advisor is a LangChain agent, and the langchain family is
 pinned below 1.0.** The brief asks for Agents, Memories and Tools, and all
